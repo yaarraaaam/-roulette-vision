@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101216">
+<title>Roulette Vision V3</title>
+<style>
+:root{color-scheme:dark;--bg:#101216;--panel:#1b2028;--line:#303846;--muted:#a3adba;--cyan:#76e7e2}
+*{box-sizing:border-box}body{margin:0;padding:env(safe-area-inset-top) 14px 30px;background:var(--bg);color:#f5f7fa;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:760px;margin:auto}.head{padding:18px 2px}.tag{color:var(--cyan);font-size:11px;font-weight:800;letter-spacing:1.5px}.head h1{font-size:25px;margin:6px 0}.muted,.hint{color:var(--muted);font-size:13px;line-height:1.5}.card{background:var(--panel);border:1px solid var(--line);border-radius:17px;padding:14px;margin:12px 0}label{display:block;font-weight:750;margin:12px 0 7px}input[type=file]{width:100%;font-size:14px}input[type=range]{width:100%;accent-color:var(--cyan)}button{width:100%;border:0;border-radius:12px;background:var(--cyan);color:#071414;font-weight:800;font-size:15px;padding:13px;margin-top:9px}button.alt{background:#303846;color:white}button:disabled{opacity:.45}.stage{background:#07090b;border-radius:12px;overflow:hidden;min-height:180px;display:grid;place-items:center}video{display:block;width:100%;max-height:54vh;min-height:180px;object-fit:contain;background:#050607}canvas{display:none}.placeholder{padding:45px 18px;text-align:center;color:var(--muted);font-size:13px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}.stat{background:#11161d;border-radius:12px;padding:12px}.stat span{font-size:11px;color:var(--muted)}.stat b{display:block;font-size:21px;margin-top:4px}.notice{background:#2a241b;border-left:3px solid #e6b45e;padding:10px;border-radius:8px;color:#f2d9ad;font-size:12px;line-height:1.5}#status{color:var(--cyan);font-weight:750;font-size:13px;margin-top:10px}.pill{font-size:11px;border:1px solid var(--line);border-radius:30px;padding:5px 9px;color:var(--muted)}.row{display:flex;align-items:center;justify-content:space-between;gap:10px}ol{padding-left:22px;font-size:13px;line-height:1.6}footer{font-size:11px;color:var(--muted);line-height:1.5;padding:8px}
+</style></head>
+<body><main>
+<header class="head"><div class="tag">IPHONE SAFARI · V3</div><h1>Roulette Vision</h1><div class="muted">MOV-uploaddiagnose + experimentele bewegingsanalyse</div></header>
+<section class="card">
+<label for="file">1. Kies je roulette-video (.MOV of .MP4)</label>
+<input id="file" type="file" accept="video/*,.mov,.mp4,.m4v,.MOV,.MP4,.M4V">
+<p class="hint">Selecteer de opname via Foto's of Blader. De video blijft lokaal op je iPhone.</p>
+<div id="status">Nog geen bestand geselecteerd.</div>
+</section>
+<section class="card">
+<div class="row"><b>2. Videopreview</b><span class="pill" id="duration">Geen video</span></div>
+<div class="stage" style="margin-top:10px"><div class="placeholder" id="placeholder">Na het laden verschijnt je video hier.</div><video id="video" controls playsinline webkit-playsinline muted preload="metadata" style="display:none"></video></div>
+<p class="hint">Wacht tot de preview zichtbaar is. Zet de video eventueel op pauze op een frame waarop het wiel duidelijk te zien is.</p>
+</section>
+<section class="card">
+<b>3. Wielgebied instellen</b>
+<p class="hint">Tik op de videopreview op het geschatte middelpunt van het wiel. De gekozen positie wordt als markering getoond wanneer je een frame bekijkt.</p>
+<div class="grid"><div class="stat"><span>Videoformaat</span><b id="dimensions">—</b></div><div class="stat"><span>Bestandstype</span><b id="type">—</b></div></div>
+<label for="radius">Ringradius: <span id="rv">34%</span></label><input id="radius" type="range" min="10" max="48" value="34">
+<label for="band">Ringbreedte: <span id="bv">12%</span></label><input id="band" type="range" min="4" max="25" value="12">
+<label for="fps">Analysefrequentie: <span id="fv">4 frames/sec</span></label><input id="fps" type="range" min="2" max="8" value="4">
+<button class="alt" id="mark">Toon middelpuntmarkering</button>
+</section>
+<section class="card">
+<b>4. Bewegingsanalyse</b>
+<div class="notice" style="margin-top:10px">Deze test vergelijkt opeenvolgende videoframes. Hij kan nog reflecties, compressie of beweging van de dealer detecteren; dit is geen gevalideerde baltracking of nummerprognose.</div>
+<button id="run" disabled>Start bewegingsanalyse</button>
+<div class="grid"><div class="stat"><span>Frames vergeleken</span><b id="frames">0</b></div><div class="stat"><span>Bewegingsdetecties</span><b id="hits">0</b></div><div class="stat"><span>Detectiepercentage</span><b id="coverage">—</b></div><div class="stat"><span>Gemiddelde hoekverandering</span><b id="motion">—</b></div></div>
+<div id="result" class="hint" style="margin-top:10px">Nog geen analyse uitgevoerd.</div><ol id="log"></ol>
+</section>
+<footer>Als de preview niet verschijnt, kan Safari de videocodec van de opname mogelijk niet decoderen. Probeer op de iPhone in Foto's: Deel → Bewaar in Bestanden, of exporteer als MP4/H.264. Deze pagina uploadt de video niet naar een server.</footer>
+</main>
+<canvas id="work"></canvas>
+<script>
+const $=id=>document.getElementById(id),v=$('video'),canvas=$('work'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+let loaded=false,center=null,busy=false,objectUrl=null;
+function status(s){$('status').textContent=s}
+function updateSliders(){$('rv').textContent=$('radius').value+'%';$('bv').textContent=$('band').value+'%';$('fv').textContent=$('fps').value+' frames/sec'}
+['radius','band','fps'].forEach(id=>$(id).addEventListener('input',updateSliders));updateSliders();
+function resetStats(){['frames','hits'].forEach(id=>$(id).textContent='0');$('coverage').textContent='—';$('motion').textContent='—';$('result').textContent='Nog geen analyse uitgevoerd.';$('log').innerHTML='';}
+$('file').addEventListener('change',()=>{
+ const f=$('file').files&&$('file').files[0];if(!f)return;
+ loaded=false;center=null;resetStats();$('run').disabled=true;
+ if(objectUrl)URL.revokeObjectURL(objectUrl);
+ objectUrl=URL.createObjectURL(f);
+ $('type').textContent=f.type||'onbekend';$('dimensions').textContent='laden…';
+ $('placeholder').style.display='block';$('placeholder').textContent='Video wordt geladen…';
+ v.style.display='block';v.pause();v.removeAttribute('src');v.load();v.src=objectUrl;v.load();
+ status('Bestand geselecteerd: '+f.name+'. Safari laadt de videogegevens…');
+});
+v.addEventListener('loadedmetadata',()=>{
+ loaded=true;$('run').disabled=false;$('placeholder').style.display='none';
+ $('duration').textContent=Number.isFinite(v.duration)?v.duration.toFixed(1)+' sec':'Duur onbekend';
+ $('dimensions').textContent=v.videoWidth+' × '+v.videoHeight;
+ status('Video geladen. Tik op het wielbeeld om het middelpunt te kiezen.');
+});
+v.addEventListener('loadeddata',()=>{if(loaded)status('Video geladen en preview beschikbaar.')});
+v.addEventListener('error',()=>{
+ loaded=false;$('run').disabled=true;
+ const e=v.error;const msg=e?('Mediafout '+e.code):'Onbekende videofout';
+ status(msg+'. Safari kan dit MOV-bestand mogelijk niet decoderen. Probeer een MP4/H.264-export.');
+ $('placeholder').style.display='block';$('placeholder').textContent='Video kon niet worden afgespeeld. Probeer MP4/H.264.';
+});
+v.addEventListener('click',e=>{
+ if(!loaded)return;
+ const r=v.getBoundingClientRect();const px=(e.clientX-r.left)/r.width,py=(e.clientY-r.top)/r.height;
+ const vw=v.videoWidth,vh=v.videoHeight,videoAR=vw/vh,boxAR=r.width/r.height;
+ let dispW,dispH,offX,offY;
+ if(videoAR>boxAR){dispW=r.width;dispH=r.width/videoAR;offX=0;offY=(r.height-dispH)/2;}
+ else{dispH=r.height;dispW=r.height*videoAR;offY=0;offX=(r.width-dispW)/2;}
+ const x=(e.clientX-r.left-offX)/dispW*vw,y=(e.clientY-r.top-offY)/dispH*vh;
+ if(x>=0&&x<=vw&&y>=0&&y<=vh){center={x,y};status('Middelpunt ingesteld op '+Math.round(x)+', '+Math.round(y)+'.');}
+});
+$('mark').onclick=()=>{if(!loaded){status('Laad eerst een video.');return}if(!center){status('Tik eerst op het videobeeld om het wielmiddelpunt te kiezen.');return}status('Middelpunt opgeslagen.');};
+function seek(t){return new Promise((resolve,reject)=>{let timer=setTimeout(()=>reject(new Error('Timeout bij video zoeken')),8000);const done=()=>{clearTimeout(timer);v.removeEventListener('seeked',done);resolve()};v.addEventListener('seeked',done);v.currentTime=Math.max(0,Math.min((Number.isFinite(v.duration)?v.duration:0),t));});}
+function getFrame(){canvas.width=v.videoWidth;canvas.height=v.videoHeight;ctx.drawImage(v,0,0,canvas.width,canvas.height);return ctx.getImageData(0,0,canvas.width,canvas.height).data;}
+function activity(a,b){let w=v.videoWidth,h=v.videoHeight,cx=center.x,cy=center.y,min=Math.min(w,h),r=min*Number($('radius').value)/100,band=min*Number($('band').value)/100;let x0=Math.max(0,Math.floor(cx-r-band)),x1=Math.min(w-1,Math.ceil(cx+r+band)),y0=Math.max(0,Math.floor(cy-r-band)),y1=Math.min(h-1,Math.ceil(cy+r+band));let count=0,sx=0,sy=0;
+for(let y=y0;y<=y1;y+=3)for(let x=x0;x<=x1;x+=3){let d=Math.hypot(x-cx,y-cy);if(Math.abs(d-r)>band)continue;let i=(y*w+x)*4,la=(a[i]+a[i+1]+a[i+2])/3,lb=(b[i]+b[i+1]+b[i+2])/3;if(Math.abs(lb-la)>35){count++;sx+=x;sy+=y;}}
+return {count,angle:count?Math.atan2(sy/count-cy,sx/count-cx):null};}
+$('run').onclick=async()=>{
+ if(!loaded){status('Video is nog niet geladen. Wacht tot de preview zichtbaar is.');return}
+ if(!center){status('Tik eerst op het middelpunt van het wiel in de preview.');return}
+ if(busy)return;busy=true;$('run').disabled=true;resetStats();
+ const fps=Number($('fps').value),duration=Number.isFinite(v.duration)?v.duration:0,total=Math.min(240,Math.ceil(duration*fps));let prev=null,hits=0,angles=[],done=0;
+ try{for(let i=0;i<total;i++){await seek(i/fps);let cur=getFrame();if(prev){let a=activity(prev,cur);if(a.count>2){hits++;angles.push({t:v.currentTime,a:a.angle,n:a.count})}}prev=cur;done++;if(i%5===0){$('frames').textContent=done;$('hits').textContent=hits;status('Frames vergelijken: '+done+'/'+total)}}
+ $('frames').textContent=done;$('hits').textContent=hits;$('coverage').textContent=(total>1?100*hits/(total-1):0).toFixed(1)+'%';let deltas=[];for(let i=1;i<angles.length;i++){let d=angles[i].a-angles[i-1].a;while(d>Math.PI)d-=2*Math.PI;while(d< -Math.PI)d+=2*Math.PI;deltas.push(d*180/Math.PI)}let avg=deltas.length?deltas.reduce((x,y)=>x+y,0)/deltas.length:null;$('motion').textContent=avg===null?'—':avg.toFixed(1)+'°/sample';$('result').textContent=hits<5?'Weinig beweging gevonden in de ingestelde ring. Controleer het middelpunt en de ringradius.':'Bewegingsactiviteit gevonden. Dit is geen bewijs dat de bal is gevolgd; controleer de gekozen ring en de videobeelden.';$('log').innerHTML='';angles.slice(0,12).forEach(p=>{let li=document.createElement('li');li.textContent=p.t.toFixed(2)+' s · '+p.n+' veranderde pixels · hoek '+(p.a*180/Math.PI).toFixed(1)+'°';$('log').appendChild(li)});status('Analyse afgerond.');
+ }catch(err){status('Analysefout: '+err.message)}finally{busy=false;$('run').disabled=false;}
+};
+</script></body></html>
